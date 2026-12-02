@@ -532,7 +532,7 @@ export const financeService = {
     // Actualizar deuda
     const { data: debt } = await supabase
       .from('debts')
-      .select('total_amount, paid_amount, status')
+      .select('type, total_amount, paid_amount, status')
       .eq('id', payment.debt_id)
       .single();
     const newPaid = (Number(debt?.paid_amount ?? 0) + payment.amount).toFixed(2);
@@ -541,6 +541,26 @@ export const financeService = {
       .from('debts')
       .update({ paid_amount: newPaid, status: newStatus })
       .eq('id', payment.debt_id);
+
+    // Actualizar saldo de la cuenta implicada (si se vinculó una)
+    const accountId = data.account_id ?? payment.account_id;
+    if (accountId && debt) {
+      const { data: acc } = await supabase
+        .from('accounts')
+        .select('current_balance')
+        .eq('id', accountId)
+        .single();
+      const current = Number(acc?.current_balance ?? 0);
+      const newBalance = debt.type === 'lend'
+        ? current + Number(payment.amount)
+        : current - Number(payment.amount);
+      const { error: accountError } = await supabase
+        .from('accounts')
+        .update({ current_balance: newBalance })
+        .eq('id', accountId);
+
+      if (accountError) throw accountError;
+    }
     
     return data;
   },

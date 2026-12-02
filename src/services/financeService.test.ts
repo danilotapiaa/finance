@@ -688,6 +688,95 @@ describe('financeService', () => {
         { ...payload, user_id: 'user-1' },
       ])
     })
+
+    it('resta el abono del saldo de la cuenta cuando la deuda es borrow', async () => {
+      const insertQuery = createQuery({ data: { id: 'pay-1', account_id: 'acc-1' }, error: null })
+      const debtSelectQuery = createQuery({
+        data: { type: 'borrow', total_amount: 100, paid_amount: 0, status: 'pending' },
+        error: null,
+      })
+      const debtUpdateQuery = createQuery({ data: null, error: null })
+      const accountSelectQuery = createQuery({ data: { current_balance: 500 }, error: null })
+      const accountUpdateQuery = createQuery({ data: null, error: null })
+
+      mockSupabase.from
+        .mockReturnValueOnce(insertQuery)
+        .mockReturnValueOnce(debtSelectQuery)
+        .mockReturnValueOnce(debtUpdateQuery)
+        .mockReturnValueOnce(accountSelectQuery)
+        .mockReturnValueOnce(accountUpdateQuery)
+
+      await financeService.createDebtPayment({
+        debt_id: 'debt-1',
+        account_id: 'acc-1',
+        amount: 120,
+        date: '2026-03-01T12:00:00.000Z',
+        note: null,
+      })
+
+      expect((accountUpdateQuery as never as { update: ReturnType<typeof vi.fn> }).update).toHaveBeenCalledWith({
+        current_balance: 380,
+      })
+      expect((accountUpdateQuery as never as { eq: ReturnType<typeof vi.fn> }).eq).toHaveBeenCalledWith(
+        'id',
+        'acc-1'
+      )
+    })
+
+    it('suma el abono al saldo de la cuenta cuando la deuda es lend', async () => {
+      const insertQuery = createQuery({ data: { id: 'pay-1', account_id: 'acc-1' }, error: null })
+      const debtSelectQuery = createQuery({
+        data: { type: 'lend', total_amount: 100, paid_amount: 0, status: 'pending' },
+        error: null,
+      })
+      const debtUpdateQuery = createQuery({ data: null, error: null })
+      const accountSelectQuery = createQuery({ data: { current_balance: 500 }, error: null })
+      const accountUpdateQuery = createQuery({ data: null, error: null })
+
+      mockSupabase.from
+        .mockReturnValueOnce(insertQuery)
+        .mockReturnValueOnce(debtSelectQuery)
+        .mockReturnValueOnce(debtUpdateQuery)
+        .mockReturnValueOnce(accountSelectQuery)
+        .mockReturnValueOnce(accountUpdateQuery)
+
+      await financeService.createDebtPayment({
+        debt_id: 'debt-1',
+        account_id: 'acc-1',
+        amount: 120,
+        date: '2026-03-01T12:00:00.000Z',
+        note: null,
+      })
+
+      expect((accountUpdateQuery as never as { update: ReturnType<typeof vi.fn> }).update).toHaveBeenCalledWith({
+        current_balance: 620,
+      })
+    })
+
+    it('no modifica cuentas cuando el abono no tiene account_id', async () => {
+      const insertQuery = createQuery({ data: { id: 'pay-1', account_id: null }, error: null })
+      const debtSelectQuery = createQuery({
+        data: { type: 'borrow', total_amount: 100, paid_amount: 0, status: 'pending' },
+        error: null,
+      })
+      const debtUpdateQuery = createQuery({ data: null, error: null })
+
+      mockSupabase.from
+        .mockReturnValueOnce(insertQuery)
+        .mockReturnValueOnce(debtSelectQuery)
+        .mockReturnValueOnce(debtUpdateQuery)
+
+      await financeService.createDebtPayment({
+        debt_id: 'debt-1',
+        account_id: null,
+        amount: 20,
+        date: '2026-03-01T12:00:00.000Z',
+        note: null,
+      })
+
+      expect(mockSupabase.from).toHaveBeenCalledTimes(3)
+      expect(mockSupabase.from).not.toHaveBeenCalledWith('accounts')
+    })
   })
 
   describe('presupuestos', () => {
