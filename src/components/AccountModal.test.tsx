@@ -288,4 +288,94 @@ describe('AccountModal', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it('crea una tarjeta de crédito con cupo, fecha de corte y fecha de pago', async () => {
+    const user = userEvent.setup()
+    const { onClose, onSuccess } = renderModal()
+
+    await user.click(screen.getByRole('button', { name: 'Crédito' }))
+    await user.type(
+      screen.getByPlaceholderText('Ej. Visa Platinum, Mastercard Black...'),
+      'Visa Platinum'
+    )
+    fireEvent.change(screen.getByPlaceholderText('Ej. 2000.00'), {
+      target: { value: '1500' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('Ej. 15'), {
+      target: { value: '12' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('Ej. 5'), {
+      target: { value: '28' },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
+
+    await waitFor(() =>
+      expect(financeServiceMock.createAccount).toHaveBeenCalledWith({
+        name: 'Visa Platinum',
+        type: 'credit',
+        initial_balance: 1500,
+        current_balance: 1500,
+        account_number_masked: null,
+        target_amount: null,
+        color: null,
+        icon: 'credit_card',
+        is_active: true,
+        credit_limit: 1500,
+        billing_day: 12,
+        payment_due_day: 28,
+      })
+    )
+    expect(onSuccess).toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('valida días de corte y pago entre 1 y 31', async () => {
+    const user = userEvent.setup()
+    renderModal()
+
+    await user.click(screen.getByRole('button', { name: 'Crédito' }))
+    await user.type(
+      screen.getByPlaceholderText('Ej. Visa Platinum, Mastercard Black...'),
+      'Visa'
+    )
+    fireEvent.change(screen.getByPlaceholderText('Ej. 2000.00'), {
+      target: { value: '1000' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('Ej. 15'), {
+      target: { value: '35' },
+    })
+
+    fireEvent.submit(screen.getByRole('button', { name: 'Crear cuenta' }).closest('form')!)
+
+    expect(
+      screen.getByText('El día de corte debe estar entre 1 y 31')
+    ).toBeInTheDocument()
+    expect(financeServiceMock.createAccount).not.toHaveBeenCalled()
+  })
+
+  it('crea una tarjeta de débito', async () => {
+    const user = userEvent.setup()
+    renderModal()
+
+    await user.click(screen.getByRole('button', { name: 'Débito' }))
+    await user.type(
+      screen.getByPlaceholderText('Ej. Débito Pichincha, Visa Débito...'),
+      'Débito Pichincha'
+    )
+    fireEvent.change(screen.getByPlaceholderText('0.00'), {
+      target: { value: '320' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
+
+    await waitFor(() =>
+      expect(financeServiceMock.createAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Débito Pichincha',
+          type: 'debit',
+          current_balance: 320,
+        })
+      )
+    )
+  })
 })

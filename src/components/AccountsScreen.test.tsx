@@ -31,8 +31,18 @@ vi.mock('./AccountModal', () => ({
 
 const accounts = [
   makeAccount({ id: 'acc-1', name: 'Banco Pichincha', type: 'bank', current_balance: 100 }),
-  makeAccount({ id: 'acc-2', name: 'Tarjeta Visa', type: 'credit', current_balance: 50 }),
+  makeAccount({
+    id: 'acc-2',
+    name: 'Tarjeta Visa',
+    type: 'credit',
+    credit_limit: 200,
+    initial_balance: 200,
+    current_balance: 50,
+    billing_day: 15,
+    payment_due_day: 25,
+  }),
   makeAccount({ id: 'acc-3', name: 'Efectivo', type: 'cash', current_balance: 25 }),
+  makeAccount({ id: 'acc-5', name: 'Visa Débito', type: 'debit', current_balance: 75 }),
   makeAccount({
     id: 'acc-4',
     name: 'Fondo viaje',
@@ -56,22 +66,25 @@ describe('AccountsScreen', () => {
     expect(container.querySelector('.animate-spin')).toBeInTheDocument()
   })
 
-  it('muestra el balance disponible sin incluir ahorros', async () => {
+  it('muestra el balance disponible con débito pero sin crédito ni ahorros', async () => {
     render(<AccountsScreen />)
 
-    expect(await screen.findByText('$175.00')).toBeInTheDocument()
-    expect(screen.getByText('Bancos 57%')).toBeInTheDocument()
-    expect(screen.getByText('Tarjetas 29%')).toBeInTheDocument()
-    expect(screen.getByText('Efectivo 14%')).toBeInTheDocument()
+    await screen.findByText('Balance de crédito')
+    expect(screen.getAllByText('$200.00').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText('Bancos 50%')).toBeInTheDocument()
+    expect(screen.getByText('Débito 38%')).toBeInTheDocument()
+    expect(screen.getByText('Efectivo 13%')).toBeInTheDocument()
+    expect(screen.getAllByText('$50.00').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Gastado: $150.00').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Cupo: $200.00').length).toBeGreaterThanOrEqual(1)
   })
 
   it('muestra el bloque de ahorros con su progreso', async () => {
     render(<AccountsScreen />)
 
-    await screen.findByText('$175.00')
+    await screen.findByText('Balance de crédito')
 
     expect(screen.getByText('Balance en ahorros')).toBeInTheDocument()
-    expect(screen.getAllByText('$200.00')).toHaveLength(2)
     expect(screen.getByText(/Objetivo: \$400\.00/)).toBeInTheDocument()
     expect(screen.getByText(/Faltan: \$200\.00/)).toBeInTheDocument()
   })
@@ -79,18 +92,20 @@ describe('AccountsScreen', () => {
   it('lista todas las cuentas', async () => {
     render(<AccountsScreen />)
 
-    await screen.findByText('$175.00')
+    await screen.findByText('Balance de crédito')
 
     expect(screen.getByText('Banco Pichincha')).toBeInTheDocument()
     expect(screen.getByText('Tarjeta Visa')).toBeInTheDocument()
+    expect(screen.getByText('Visa Débito')).toBeInTheDocument()
     expect(screen.getByText('Efectivo')).toBeInTheDocument()
     expect(screen.getByText('Fondo viaje')).toBeInTheDocument()
+    expect(screen.getByText('Corte: día 15 · Pago: día 25')).toBeInTheDocument()
   })
 
   it('abre el modal de transferencia desde el encabezado', async () => {
     const user = userEvent.setup()
     render(<AccountsScreen />)
-    await screen.findByText('$175.00')
+    await screen.findByText('Balance de crédito')
 
     await user.click(screen.getByRole('button', { name: /Transferir/ }))
 
@@ -100,7 +115,7 @@ describe('AccountsScreen', () => {
   it('abre el modal de transferencia desde la acción rápida', async () => {
     const user = userEvent.setup()
     render(<AccountsScreen />)
-    await screen.findByText('$175.00')
+    await screen.findByText('Balance de crédito')
 
     await user.click(screen.getByText('Transferir entre cuentas'))
 
@@ -110,7 +125,7 @@ describe('AccountsScreen', () => {
   it('abre el modal de nueva cuenta', async () => {
     const user = userEvent.setup()
     render(<AccountsScreen />)
-    await screen.findByText('$175.00')
+    await screen.findByText('Balance de crédito')
 
     await user.click(screen.getByTitle('Añadir nueva cuenta'))
 
@@ -120,7 +135,7 @@ describe('AccountsScreen', () => {
   it('abre el modal de edición con la cuenta seleccionada', async () => {
     const user = userEvent.setup()
     render(<AccountsScreen />)
-    await screen.findByText('$175.00')
+    await screen.findByText('Balance de crédito')
 
     await user.click(screen.getByText('Banco Pichincha'))
 

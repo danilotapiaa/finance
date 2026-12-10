@@ -18,6 +18,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [name, setName] = useState('');
   const [type, setType] = useState<AccountType>('bank');
   const [balanceStr, setBalanceStr] = useState('0.00');
+  const [creditLimitStr, setCreditLimitStr] = useState('');
+  const [billingDayStr, setBillingDayStr] = useState('');
+  const [paymentDueDayStr, setPaymentDueDayStr] = useState('');
+  const [hasEditedAvailable, setHasEditedAvailable] = useState(false);
   const [accountNumber, setAccountNumber] = useState('');
   const [targetAmountStr, setTargetAmountStr] = useState('');
   const [icon, setIcon] = useState('account_balance');
@@ -46,6 +50,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         setName(accountToEdit.name);
         setType(accountToEdit.type);
         setBalanceStr(Number(accountToEdit.current_balance).toFixed(2));
+        setCreditLimitStr(
+          accountToEdit.credit_limit !== null && accountToEdit.credit_limit !== undefined
+            ? Number(accountToEdit.credit_limit).toFixed(2)
+            : accountToEdit.type === 'credit'
+              ? Math.max(Number(accountToEdit.initial_balance), Number(accountToEdit.current_balance)).toFixed(2)
+              : ''
+        );
+        setBillingDayStr(
+          accountToEdit.billing_day !== null && accountToEdit.billing_day !== undefined
+            ? String(accountToEdit.billing_day)
+            : ''
+        );
+        setPaymentDueDayStr(
+          accountToEdit.payment_due_day !== null && accountToEdit.payment_due_day !== undefined
+            ? String(accountToEdit.payment_due_day)
+            : ''
+        );
+        setHasEditedAvailable(true);
         setAccountNumber(accountToEdit.account_number_masked || '');
         setTargetAmountStr(
           accountToEdit.target_amount !== null && accountToEdit.target_amount !== undefined
@@ -57,6 +79,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         setName('');
         setType('bank');
         setBalanceStr('0.00');
+        setCreditLimitStr('');
+        setBillingDayStr('');
+        setPaymentDueDayStr('');
+        setHasEditedAvailable(false);
         setAccountNumber('');
         setTargetAmountStr('');
         setIcon('account_balance');
@@ -71,11 +97,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setType(newType);
     const defaultIcons: Record<AccountType, string> = {
       bank: 'account_balance',
+      debit: 'credit_card',
       savings: 'savings',
       cash: 'payments',
       credit: 'credit_card',
     };
     setIcon(defaultIcons[newType]);
+    if (newType === 'credit' && !accountToEdit && !hasEditedAvailable) {
+      setBalanceStr(creditLimitStr || '0.00');
+    }
   };
 
   const config = {
@@ -86,6 +116,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       showTarget: false,
       showDigits: true,
       digitsLabel: 'Últimos dígitos o N° de cuenta (opcional)',
+      digitsPlaceholder: '•••• 4821',
+    },
+    debit: {
+      namePlaceholder: 'Ej. Débito Pichincha, Visa Débito...',
+      balanceLabel: accountToEdit ? 'Saldo actual ($)' : 'Saldo inicial ($)',
+      balanceSub: accountToEdit ? 'Dinero real disponible' : 'Monto de apertura',
+      showTarget: false,
+      showDigits: true,
+      digitsLabel: 'Últimos 4 dígitos de la tarjeta (opcional)',
       digitsPlaceholder: '•••• 4821',
     },
     savings: {
@@ -107,9 +146,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       digitsPlaceholder: '',
     },
     credit: {
-      namePlaceholder: 'Ej. Visa Platinum, Mastercard Débito / Crédito...',
-      balanceLabel: accountToEdit ? 'Saldo / límite disponible ($)' : 'Saldo inicial / cupo ($)',
-      balanceSub: accountToEdit ? 'Saldo disponible actual' : 'Límite o saldo inicial',
+      namePlaceholder: 'Ej. Visa Platinum, Mastercard Black...',
+      balanceLabel: 'Cupo disponible actual ($)',
+      balanceSub: 'Lo que te sobra para gastar',
       showTarget: false,
       showDigits: true,
       digitsLabel: 'Últimos 4 dígitos de la tarjeta (opcional)',
@@ -130,6 +169,45 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       return;
     }
 
+    let creditLimit: number | null = null;
+    let billingDay: number | null = null;
+    let paymentDueDay: number | null = null;
+
+    if (type === 'credit') {
+      const parsedLimit = parseFloat(creditLimitStr);
+      if (isNaN(parsedLimit) || parsedLimit <= 0) {
+        setErrorMessage('Ingresa un cupo o límite de crédito válido mayor a 0');
+        return;
+      }
+      if (numericBalance < 0) {
+        setErrorMessage('El cupo disponible no puede ser negativo');
+        return;
+      }
+      if (numericBalance > parsedLimit) {
+        setErrorMessage('El cupo disponible no puede superar el límite de crédito');
+        return;
+      }
+      creditLimit = parsedLimit;
+
+      if (billingDayStr.trim() !== '') {
+        const parsedBilling = Number(billingDayStr);
+        if (!Number.isInteger(parsedBilling) || parsedBilling < 1 || parsedBilling > 31) {
+          setErrorMessage('El día de corte debe estar entre 1 y 31');
+          return;
+        }
+        billingDay = parsedBilling;
+      }
+
+      if (paymentDueDayStr.trim() !== '') {
+        const parsedDue = Number(paymentDueDayStr);
+        if (!Number.isInteger(parsedDue) || parsedDue < 1 || parsedDue > 31) {
+          setErrorMessage('El día de pago debe estar entre 1 y 31');
+          return;
+        }
+        paymentDueDay = parsedDue;
+      }
+    }
+
     const numericTarget =
       type === 'savings' && targetAmountStr.trim() !== ''
         ? parseFloat(targetAmountStr)
@@ -147,28 +225,46 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
     try {
       if (accountToEdit) {
-        // Actualizar saldo actual y meta de ahorro en Supabase
-        await financeService.updateAccount(accountToEdit.id, {
+        const updatePayload: Partial<Account> = {
           name: name.trim(),
           type,
           current_balance: numericBalance,
           account_number_masked: cleanAccountNumber,
           target_amount: numericTarget,
           icon,
-        });
+        };
+        if (type === 'credit') {
+          updatePayload.credit_limit = creditLimit;
+          updatePayload.billing_day = billingDay;
+          updatePayload.payment_due_day = paymentDueDay;
+        } else if (accountToEdit.type === 'credit') {
+          updatePayload.credit_limit = null;
+          updatePayload.billing_day = null;
+          updatePayload.payment_due_day = null;
+        }
+
+        // Actualizar saldo actual y meta de ahorro en Supabase
+        await financeService.updateAccount(accountToEdit.id, updatePayload);
       } else {
-        // Crear cuenta nueva con saldo inicial y meta
-        await financeService.createAccount({
+        const createPayload: Omit<Account, 'id' | 'user_id' | 'created_at' | 'updated_at'> = {
           name: name.trim(),
           type,
-          initial_balance: numericBalance,
+          initial_balance: type === 'credit' && creditLimit !== null ? creditLimit : numericBalance,
           current_balance: numericBalance,
           account_number_masked: cleanAccountNumber,
           target_amount: numericTarget,
           color: null,
           icon,
           is_active: true,
-        });
+        };
+        if (type === 'credit') {
+          createPayload.credit_limit = creditLimit;
+          createPayload.billing_day = billingDay;
+          createPayload.payment_due_day = paymentDueDay;
+        }
+
+        // Crear cuenta nueva con saldo inicial y meta
+        await financeService.createAccount(createPayload);
       }
 
       onSuccess();
@@ -231,20 +327,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <label className="block text-xs font-medium text-muted mb-1">
               Tipo de cuenta
             </label>
-            <div className="grid grid-cols-4 gap-1.5 bg-canvas p-1 rounded-2xl border border-ink/[0.05]">
-              {(['bank', 'savings', 'cash', 'credit'] as AccountType[]).map((t) => {
+            <div className="grid grid-cols-5 gap-1 bg-canvas p-1 rounded-2xl border border-ink/[0.05]">
+              {(['bank', 'debit', 'credit', 'savings', 'cash'] as AccountType[]).map((t) => {
                 const labels: Record<AccountType, string> = {
                   bank: 'Banco',
+                  debit: 'Débito',
+                  credit: 'Crédito',
                   savings: 'Ahorro',
                   cash: 'Efectivo',
-                  credit: 'Tarjeta',
                 };
                 return (
                   <button
                     key={t}
                     type="button"
                     onClick={() => handleTypeChange(t)}
-                    className={`py-2 rounded-xl font-medium transition cursor-pointer ${
+                    className={`py-2 px-1 rounded-xl font-medium text-[11px] transition cursor-pointer ${
                       type === t ? 'bg-surface text-ink shadow-sm font-semibold' : 'text-muted'
                     }`}
                   >
@@ -254,6 +351,32 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               })}
             </div>
           </div>
+
+          {/* Cupo / Límite de Crédito (Solo para Tarjeta de Crédito) */}
+          {type === 'credit' && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-medium text-muted">
+                  Cupo / límite total ($)
+                </label>
+              </div>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={creditLimitStr}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCreditLimitStr(val);
+                  if (!accountToEdit && !hasEditedAvailable) {
+                    setBalanceStr(val || '0.00');
+                  }
+                }}
+                placeholder="Ej. 2000.00"
+                className="w-full h-11 px-3.5 bg-canvas border border-ink/[0.06] rounded-xl text-sm text-ink font-semibold focus:outline-none focus:border-ink tabular-nums"
+              />
+            </div>
+          )}
 
           {/* Saldo de la Cuenta */}
           <div>
@@ -267,11 +390,50 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               step="0.01"
               required
               value={balanceStr}
-              onChange={(e) => setBalanceStr(e.target.value)}
+              onChange={(e) => {
+                setBalanceStr(e.target.value);
+                if (type === 'credit') {
+                  setHasEditedAvailable(true);
+                }
+              }}
               placeholder="0.00"
               className="w-full h-11 px-3.5 bg-canvas border border-ink/[0.06] rounded-xl text-sm text-ink font-semibold focus:outline-none focus:border-ink tabular-nums"
             />
           </div>
+
+          {/* Fechas de Corte y Pago (Solo para Tarjeta de Crédito) */}
+          {type === 'credit' && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">
+                  Día de corte (1-31)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={billingDayStr}
+                  onChange={(e) => setBillingDayStr(e.target.value)}
+                  placeholder="Ej. 15"
+                  className="w-full h-11 px-3.5 bg-canvas border border-ink/[0.06] rounded-xl text-sm text-ink font-semibold focus:outline-none focus:border-ink tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">
+                  Día de pago (1-31)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={paymentDueDayStr}
+                  onChange={(e) => setPaymentDueDayStr(e.target.value)}
+                  placeholder="Ej. 5"
+                  className="w-full h-11 px-3.5 bg-canvas border border-ink/[0.06] rounded-xl text-sm text-ink font-semibold focus:outline-none focus:border-ink tabular-nums"
+                />
+              </div>
+            </div>
+          )}
 
           {/* Meta de Ahorro Objetivo (Solo para cuentas de Ahorro) */}
           {config.showTarget && (

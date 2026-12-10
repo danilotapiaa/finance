@@ -163,6 +163,13 @@ export const DebtPaymentModal: React.FC<DebtPaymentModalProps> = ({
                 </option>
               ))}
             </select>
+            {selectedAccountId && (
+              <p className="text-[11px] text-muted mt-1 px-1">
+                {isLend
+                  ? 'El monto abonado se sumará al saldo de esta cuenta.'
+                  : 'El monto pagado se restará del saldo de esta cuenta.'}
+              </p>
+            )}
           </div>
 
           {/* Nota */}

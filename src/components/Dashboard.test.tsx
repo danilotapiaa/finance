@@ -320,4 +320,45 @@ describe('Dashboard', () => {
 
     expect(await screen.findByText(/Hola,/)).toBeInTheDocument()
   })
+
+  it('muestra balance de crédito separado del balance disponible y notifica pagos de tarjeta', async () => {
+    const today = new Date()
+    const dueSoon = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 2).getDate()
+
+    financeServiceMock.getAccounts.mockResolvedValue([
+      makeAccount({ id: 'acc-1', name: 'Banco', type: 'bank', current_balance: 500 }),
+      makeAccount({ id: 'acc-2', name: 'Visa Débito', type: 'debit', current_balance: 200 }),
+      makeAccount({
+        id: 'cc-1',
+        name: 'Visa Oro',
+        type: 'credit',
+        credit_limit: 1000,
+        initial_balance: 1000,
+        current_balance: 750,
+        billing_day: dueSoon,
+        payment_due_day: dueSoon,
+      }),
+      makeAccount({
+        id: 'cc-2',
+        name: 'Mastercard',
+        type: 'credit',
+        credit_limit: 2000,
+        initial_balance: 2000,
+        current_balance: 1800,
+      }),
+    ])
+
+    renderDashboard()
+
+    expect(await screen.findByText('Balance de Crédito')).toBeInTheDocument()
+    // Balance disponible = 500 (Banco) + 200 (Débito) = 700.00 (no incluye tarjetas de crédito)
+    expect(screen.getByText('700.00')).toBeInTheDocument()
+    // Balance de crédito (lo que sobra en conjunto) = 750 + 1800 = 2,550.00
+    expect(screen.getByText('2,550.00')).toBeInTheDocument()
+    // Total gastado en tarjetas = 250 + 200 = 450.00
+    expect(screen.getByText('Gastado $450.00')).toBeInTheDocument()
+    // Recordatorio de pago de tarjeta
+    expect(screen.getByText('Pagar Visa Oro')).toBeInTheDocument()
+    expect(screen.getByText('Pagar Mastercard')).toBeInTheDocument()
+  })
 })

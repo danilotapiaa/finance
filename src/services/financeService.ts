@@ -530,26 +530,34 @@ export const financeService = {
     if (error) throw error;
     
     // Actualizar deuda
-    const { data: debt } = await supabase
+    const { data: debt, error: debtError } = await supabase
       .from('debts')
       .select('type, total_amount, paid_amount, status')
       .eq('id', payment.debt_id)
       .single();
-    const newPaid = (Number(debt?.paid_amount ?? 0) + payment.amount).toFixed(2);
-    const newStatus = Number(newPaid) >= Number(debt?.total_amount) ? 'paid' : 'partial';
-    await supabase
+
+    if (debtError) throw debtError;
+
+    const newPaid = Number((Number(debt?.paid_amount ?? 0) + Number(payment.amount)).toFixed(2));
+    const newStatus = newPaid >= Number(debt?.total_amount) ? 'paid' : 'partial';
+    const { error: debtUpdateError } = await supabase
       .from('debts')
       .update({ paid_amount: newPaid, status: newStatus })
       .eq('id', payment.debt_id);
 
+    if (debtUpdateError) throw debtUpdateError;
+
     // Actualizar saldo de la cuenta implicada (si se vinculó una)
     const accountId = data.account_id ?? payment.account_id;
     if (accountId && debt) {
-      const { data: acc } = await supabase
+      const { data: acc, error: accError } = await supabase
         .from('accounts')
         .select('current_balance')
         .eq('id', accountId)
         .single();
+
+      if (accError) throw accError;
+
       const current = Number(acc?.current_balance ?? 0);
       const newBalance = debt.type === 'lend'
         ? current + Number(payment.amount)

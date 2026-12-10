@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { financeService } from '../services/financeService';
 import { useFormat } from '../hooks/useFormat';
+import {
+  getCreditAvailable,
+  getCreditLimit,
+  getCreditSpent,
+  summarizeCreditCards,
+} from '../lib/creditCards';
 import { toMaterialIcon } from '../lib/icons';
 import type { Account } from '../types/database';
 import { TransferModal } from './TransferModal';
@@ -34,19 +40,20 @@ export const AccountsScreen: React.FC = () => {
     void fetchAccounts();
   }, []);
 
-  const spendableAccounts = accounts.filter((a) => a.type !== 'savings');
+  const spendableAccounts = accounts.filter((a) => a.type !== 'savings' && a.type !== 'credit');
   const savingsAccounts = accounts.filter((a) => a.type === 'savings');
+  const creditSummary = summarizeCreditCards(accounts);
 
   const spendableBalance = spendableAccounts.reduce((sum, acc) => sum + Number(acc.current_balance), 0);
   const savingsBalance = savingsAccounts.reduce((sum, acc) => sum + Number(acc.current_balance), 0);
 
-  // Cálculo de distribución porcentual de cuentas para gastar
+  // Cálculo de distribución porcentual de dinero real disponible (Bancos, Débito, Efectivo)
   const bankBalance = accounts
     .filter((a) => a.type === 'bank')
     .reduce((sum, a) => sum + Number(a.current_balance), 0);
 
-  const creditBalance = accounts
-    .filter((a) => a.type === 'credit')
+  const debitBalance = accounts
+    .filter((a) => a.type === 'debit')
     .reduce((sum, a) => sum + Number(a.current_balance), 0);
 
   const cashBalance = accounts
@@ -54,8 +61,12 @@ export const AccountsScreen: React.FC = () => {
     .reduce((sum, a) => sum + Number(a.current_balance), 0);
 
   const bankPct = spendableBalance > 0 ? Math.round((bankBalance / spendableBalance) * 100) : 0;
-  const creditPct = spendableBalance > 0 ? Math.round((creditBalance / spendableBalance) * 100) : 0;
+  const debitPct = spendableBalance > 0 ? Math.round((debitBalance / spendableBalance) * 100) : 0;
   const cashPct = spendableBalance > 0 ? Math.round((cashBalance / spendableBalance) * 100) : 0;
+  const creditUsedPct =
+    creditSummary.totalLimit > 0
+      ? Math.min(100, Math.round((creditSummary.totalSpent / creditSummary.totalLimit) * 100))
+      : 0;
 
   if (loading) {
     return (
@@ -97,41 +108,73 @@ export const AccountsScreen: React.FC = () => {
 
       {/* Contenido Principal */}
       <main className="flex-1 flex flex-col w-full px-5 pb-32 pt-4 space-y-5">
-        {/* Total Hero - Solo Banco, Tarjeta y Efectivo */}
-        <section className="bg-surface rounded-2xl p-5 shadow-sm border border-ink/[0.04] space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted">
-              Balance disponible
-            </span>
-          </div>
-
-          <div className="text-3xl font-bold tracking-tight text-ink tabular-nums">
-            {formatMoney(spendableBalance)}
-          </div>
-
-          {/* Barra de Distribución Proporcional (Bancos, Tarjetas, Efectivo) */}
-          <div className="space-y-1.5 pt-1">
-            <div className="h-2 w-full bg-surface-muted rounded-full overflow-hidden flex">
-              <div className="h-full bg-ink" style={{ width: `${bankPct}%` }} title={`Bancos ${bankPct}%`}></div>
-              <div className="h-full bg-credit" style={{ width: `${creditPct}%` }} title={`Tarjetas ${creditPct}%`}></div>
-              <div className="h-full bg-subtle" style={{ width: `${cashPct}%` }} title={`Efectivo ${cashPct}%`}></div>
+        {/* Total Hero - Balance Disponible + Balance de Crédito al lado */}
+        <div className={creditSummary.count > 0 ? 'grid grid-cols-2 gap-3' : ''}>
+          <section className="bg-surface rounded-2xl p-4 shadow-sm border border-ink/[0.04] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted">
+                Balance disponible
+              </span>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-muted pt-1">
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-ink"></span>Bancos {bankPct}%
-              </span>
-              {creditBalance > 0 && (
+            <div className="text-2xl font-bold tracking-tight text-ink tabular-nums">
+              {formatMoney(spendableBalance)}
+            </div>
+
+            {/* Barra de Distribución Proporcional (Bancos, Débito, Efectivo) */}
+            <div className="space-y-1.5 pt-1">
+              <div className="h-2 w-full bg-surface-muted rounded-full overflow-hidden flex">
+                <div className="h-full bg-ink" style={{ width: `${bankPct}%` }} title={`Bancos ${bankPct}%`}></div>
+                <div className="h-full bg-accent" style={{ width: `${debitPct}%` }} title={`Débito ${debitPct}%`}></div>
+                <div className="h-full bg-subtle" style={{ width: `${cashPct}%` }} title={`Efectivo ${cashPct}%`}></div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted pt-1">
                 <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-credit"></span>Tarjetas {creditPct}%
+                  <span className="w-2 h-2 rounded-full bg-ink"></span>Bancos {bankPct}%
                 </span>
-              )}
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-subtle"></span>Efectivo {cashPct}%
-              </span>
+                {debitBalance > 0 && (
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-accent"></span>Débito {debitPct}%
+                  </span>
+                )}
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-subtle"></span>Efectivo {cashPct}%
+                </span>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+
+          {creditSummary.count > 0 && (
+            <section className="bg-surface rounded-2xl p-4 shadow-sm border border-credit/20 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-credit">
+                  Balance de crédito
+                </span>
+                <span className="text-[10px] text-muted font-medium">
+                  {creditSummary.count} {creditSummary.count === 1 ? 'tarjeta' : 'tarjetas'}
+                </span>
+              </div>
+
+              <div className="text-2xl font-bold tracking-tight text-ink tabular-nums">
+                {formatMoney(creditSummary.totalAvailable)}
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <div className="h-2 w-full bg-surface-muted rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-credit rounded-full"
+                    style={{ width: `${creditUsedPct}%` }}
+                  ></div>
+                </div>
+                <div className="flex justify-between text-[10px] text-muted tabular-nums pt-1">
+                  <span>Gastado: {formatMoney(creditSummary.totalSpent)}</span>
+                  <span>Cupo: {formatMoney(creditSummary.totalLimit)}</span>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
 
         {/* Tarjeta de Balance en Ahorros */}
         {savingsAccounts.length > 0 && (
@@ -176,7 +219,13 @@ export const AccountsScreen: React.FC = () => {
 
           <div className="space-y-3">
             {accounts.map((acc) => {
-              const balance = Number(acc.current_balance);
+              const isCredit = acc.type === 'credit';
+              const isDebit = acc.type === 'debit';
+              const balance = isCredit ? getCreditAvailable(acc) : Number(acc.current_balance);
+              const creditLimit = isCredit ? getCreditLimit(acc) : 0;
+              const creditSpent = isCredit ? getCreditSpent(acc) : 0;
+              const creditPctItem =
+                creditLimit > 0 ? Math.min(100, Math.round((creditSpent / creditLimit) * 100)) : 0;
               const target = acc.target_amount ? Number(acc.target_amount) : 0;
               const progressPct = target > 0 ? Math.min(100, Math.round((balance / target) * 100)) : 0;
 
@@ -195,7 +244,19 @@ export const AccountsScreen: React.FC = () => {
                         <span className="material-symbols-outlined text-[20px]">{toMaterialIcon(acc.icon, 'account_balance')}</span>
                       </div>
                       <div>
-                        <h4 className="text-sm font-semibold text-ink">{acc.name}</h4>
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="text-sm font-semibold text-ink">{acc.name}</h4>
+                          {isCredit && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-credit/10 text-credit">
+                              Crédito
+                            </span>
+                          )}
+                          {isDebit && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-accent-soft text-accent">
+                              Débito
+                            </span>
+                          )}
+                        </div>
                         {acc.account_number_masked && (
                           <span className="text-[11px] text-muted font-mono">
                             {acc.account_number_masked}
@@ -208,8 +269,31 @@ export const AccountsScreen: React.FC = () => {
                       <span className="text-base font-bold text-ink tabular-nums block">
                         {formatMoney(balance)}
                       </span>
+                      {isCredit && (
+                        <span className="text-[10px] text-muted block">Disponible</span>
+                      )}
                     </div>
                   </div>
+
+                  {/* Barra de Progreso si es tipo Crédito */}
+                  {isCredit && (
+                    <div className="space-y-1 pt-1">
+                      <div className="h-1.5 w-full bg-surface-muted rounded-full overflow-hidden">
+                        <div className="h-full bg-credit rounded-full" style={{ width: `${creditPctItem}%` }}></div>
+                      </div>
+                      <div className="flex justify-between text-[11px] text-muted tabular-nums">
+                        <span>Gastado: {formatMoney(creditSpent)}</span>
+                        <span>Cupo: {formatMoney(creditLimit)}</span>
+                      </div>
+                      {(acc.billing_day || acc.payment_due_day) && (
+                        <div className="text-[10px] text-muted pt-0.5">
+                          {acc.billing_day ? `Corte: día ${acc.billing_day}` : ''}
+                          {acc.billing_day && acc.payment_due_day ? ' · ' : ''}
+                          {acc.payment_due_day ? `Pago: día ${acc.payment_due_day}` : ''}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Barra de Progreso si es tipo Ahorro */}
                   {acc.type === 'savings' && target > 0 && (

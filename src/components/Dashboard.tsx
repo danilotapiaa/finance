@@ -11,6 +11,12 @@ import { BudgetModal } from './BudgetModal';
 import { RemindersSection } from './RemindersSection';
 import { buildReminders } from '../lib/reminders';
 import { buildBudgetAlerts } from '../lib/budgetAlerts';
+import {
+  buildCreditCardReminders,
+  getCreditAvailable,
+  getCreditSpent,
+  summarizeCreditCards,
+} from '../lib/creditCards';
 import { toMaterialIcon } from '../lib/icons';
 
 interface DashboardProps {
@@ -146,10 +152,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onOpenProfile }) => {
     void fetchDashboard();
   }, [user?.id, loadData]);
 
-  // Balance Disponible Consolidado (Banco, Tarjeta, Efectivo)
+  // Balance Disponible Consolidado (Banco, Débito, Efectivo - excluye Ahorros y Tarjetas de Crédito)
   const spendableBalance = accounts
-    .filter((acc) => acc.type !== 'savings')
+    .filter((acc) => acc.type !== 'savings' && acc.type !== 'credit')
     .reduce((sum, acc) => sum + Number(acc.current_balance), 0);
+
+  // Resumen Consolidado de Tarjetas de Crédito (disponible y gastado en conjunto)
+  const creditSummary = summarizeCreditCards(accounts);
 
   // Balance Total en Ahorros (Separado)
   const savingsBalance = accounts
@@ -194,6 +203,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onOpenProfile }) => {
 
   const reminders = [
     ...buildBudgetAlerts(budgets, monthTransactions),
+    ...buildCreditCardReminders(accounts),
     ...buildReminders(recurringRules, goals),
   ];
 
@@ -260,27 +270,68 @@ export const Dashboard: React.FC<DashboardProps> = ({ onOpenProfile }) => {
 
       {/* Contenido Principal */}
       <main className="flex-1 flex flex-col w-full px-5 pb-32 pt-4 space-y-6">
-        {/* 2. Hero Balance Disponible */}
-        <section className="flex flex-col items-center text-center space-y-1.5 py-1">
-          <div className="flex items-center space-x-1.5 text-muted">
-            <span className="text-xs font-medium">Balance Disponible</span>
-            <button
-              type="button"
-              onClick={() => setIsBalanceVisible(!isBalanceVisible)}
-              className="flex items-center justify-center p-0.5 rounded-full hover:text-ink transition-colors cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]">
-                {isBalanceVisible ? 'visibility' : 'visibility_off'}
-              </span>
-            </button>
-          </div>
+        {/* 2. Hero Balance Disponible (+ Balance de Crédito al lado si tiene tarjetas) */}
+        <section className="flex flex-col items-center text-center space-y-2 py-1">
+          {creditSummary.count > 0 ? (
+            <div className="w-full grid grid-cols-2 gap-2.5">
+              <div className="bg-surface rounded-2xl p-3.5 border border-ink/[0.04] shadow-sm flex flex-col items-center justify-center space-y-1">
+                <div className="flex items-center space-x-1 text-muted">
+                  <span className="text-[11px] font-medium">Balance Disponible</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsBalanceVisible(!isBalanceVisible)}
+                    className="flex items-center justify-center p-0.5 rounded-full hover:text-ink transition-colors cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">
+                      {isBalanceVisible ? 'visibility' : 'visibility_off'}
+                    </span>
+                  </button>
+                </div>
+                <div className="flex items-baseline justify-center tracking-tight">
+                  <span className="text-base text-muted font-normal mr-0.5">$</span>
+                  <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">
+                    {isBalanceVisible ? formatAmount(spendableBalance) : '••••••'}
+                  </span>
+                </div>
+                <span className="text-[10px] text-muted">Dinero real</span>
+              </div>
 
-          <div className="flex items-baseline justify-center tracking-tight">
-            <span className="text-2xl text-muted font-normal mr-1">$</span>
-            <span className="text-4xl font-bold tracking-tight text-ink tabular-nums">
-              {isBalanceVisible ? formatAmount(spendableBalance) : '••••••'}
-            </span>
-          </div>
+              <div className="bg-surface rounded-2xl p-3.5 border border-credit/20 shadow-sm flex flex-col items-center justify-center space-y-1">
+                <span className="text-[11px] font-medium text-credit">Balance de Crédito</span>
+                <div className="flex items-baseline justify-center tracking-tight">
+                  <span className="text-base text-muted font-normal mr-0.5">$</span>
+                  <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">
+                    {isBalanceVisible ? formatAmount(creditSummary.totalAvailable) : '••••••'}
+                  </span>
+                </div>
+                <span className="text-[10px] text-muted tabular-nums">
+                  Gastado {isBalanceVisible ? formatMoney(creditSummary.totalSpent) : '••••••'}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center space-x-1.5 text-muted">
+                <span className="text-xs font-medium">Balance Disponible</span>
+                <button
+                  type="button"
+                  onClick={() => setIsBalanceVisible(!isBalanceVisible)}
+                  className="flex items-center justify-center p-0.5 rounded-full hover:text-ink transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">
+                    {isBalanceVisible ? 'visibility' : 'visibility_off'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex items-baseline justify-center tracking-tight">
+                <span className="text-2xl text-muted font-normal mr-1">$</span>
+                <span className="text-4xl font-bold tracking-tight text-ink tabular-nums">
+                  {isBalanceVisible ? formatAmount(spendableBalance) : '••••••'}
+                </span>
+              </div>
+            </>
+          )}
 
           <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
             <div className="inline-flex items-center space-x-1 px-3 py-1 rounded-full bg-accent-soft text-accent">
@@ -313,25 +364,40 @@ export const Dashboard: React.FC<DashboardProps> = ({ onOpenProfile }) => {
           </div>
 
           <div className="flex space-x-3.5 overflow-x-auto pb-2 -mx-5 px-5 scrollbar-none">
-            {accounts.map((acc) => (
-              <div
-                key={acc.id}
-                className="min-w-[210px] bg-surface rounded-2xl p-4 shadow-sm border border-ink/[0.04] flex flex-col justify-between h-[140px] flex-shrink-0"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-8 h-8 rounded-full bg-surface-muted flex items-center justify-center text-ink">
-                      <span className="material-symbols-outlined text-[18px]">{toMaterialIcon(acc.icon, 'account_balance')}</span>
+            {accounts.map((acc) => {
+              const isCredit = acc.type === 'credit';
+              const isDebit = acc.type === 'debit';
+              const displayAmount = isCredit ? getCreditAvailable(acc) : Number(acc.current_balance);
+              const creditSpent = isCredit ? getCreditSpent(acc) : 0;
+
+              return (
+                <div
+                  key={acc.id}
+                  className="min-w-[210px] bg-surface rounded-2xl p-4 shadow-sm border border-ink/[0.04] flex flex-col justify-between h-[140px] flex-shrink-0"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="w-8 h-8 rounded-full bg-surface-muted flex items-center justify-center text-ink">
+                        <span className="material-symbols-outlined text-[18px]">{toMaterialIcon(acc.icon, 'account_balance')}</span>
+                    </div>
+                    <span className="text-[11px] text-muted font-mono">
+                      {acc.account_number_masked || (isCredit ? 'Crédito' : isDebit ? 'Débito' : '')}
+                    </span>
                   </div>
-                  <span className="text-[11px] text-muted font-mono">{acc.account_number_masked}</span>
+                  <div>
+                    <span className="text-xs text-muted block truncate">{acc.name}</span>
+                    <span className="text-lg font-bold text-ink mt-0.5 block tabular-nums">
+                      {isBalanceVisible ? formatMoney(displayAmount) : '••••••'}
+                    </span>
+                    {isCredit && (
+                      <span className="text-[10px] text-muted block truncate tabular-nums">
+                        Gastado {isBalanceVisible ? formatMoney(creditSpent) : '••••••'}
+                        {acc.payment_due_day ? ` · Pago día ${acc.payment_due_day}` : ''}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <span className="text-xs text-muted block truncate">{acc.name}</span>
-                  <span className="text-lg font-bold text-ink mt-0.5 block tabular-nums">
-                    {isBalanceVisible ? formatMoney(Number(acc.current_balance)) : '••••••'}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 

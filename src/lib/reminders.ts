@@ -32,6 +32,22 @@ export type Reminder =
       spent: number;
       limit: number;
       progress: number;
+    }
+  | {
+      id: string;
+      type: 'credit_payment';
+      title: string;
+      amountDue: number;
+      daysUntil: number | null;
+      paymentDueDay: number | null;
+    }
+  | {
+      id: string;
+      type: 'credit_cutoff';
+      title: string;
+      spent: number;
+      daysUntil: number;
+      billingDay: number;
     };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -112,8 +128,8 @@ export const buildReminders = (
   }
 
   return reminders.sort((a, b) => {
-    const daysA = 'daysUntil' in a ? a.daysUntil : Number.MAX_SAFE_INTEGER;
-    const daysB = 'daysUntil' in b ? b.daysUntil : Number.MAX_SAFE_INTEGER;
+    const daysA = 'daysUntil' in a && a.daysUntil !== null ? a.daysUntil : Number.MAX_SAFE_INTEGER;
+    const daysB = 'daysUntil' in b && b.daysUntil !== null ? b.daysUntil : Number.MAX_SAFE_INTEGER;
     return daysA - daysB;
   });
 };

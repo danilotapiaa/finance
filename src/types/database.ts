@@ -1,4 +1,4 @@
-export type AccountType = 'bank' | 'savings' | 'cash' | 'credit';
+export type AccountType = 'bank' | 'savings' | 'cash' | 'debit' | 'credit';
 export type TransactionType = 'expense' | 'income';
 export type CategoryType = 'expense' | 'income';
 export type DebtType = 'lend' | 'borrow'; // 'lend' = me deben, 'borrow' = debo
@@ -28,6 +28,9 @@ export interface Account {
   initial_balance: number;
   current_balance: number;
   target_amount: number | null;
+  credit_limit?: number | null;
+  billing_day?: number | null;
+  payment_due_day?: number | null;
   color: string | null;
   icon: string;
   is_active: boolean;
